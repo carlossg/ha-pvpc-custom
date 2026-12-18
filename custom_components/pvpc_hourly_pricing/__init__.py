@@ -13,6 +13,7 @@ from aiopvpc import (
     PVPCData,
     get_enabled_sensor_keys,
 )
+from aiopvpc.const import EsiosResponse
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_API_TOKEN, Platform
@@ -98,8 +99,14 @@ class _EsiosBackoff:
         context: SimpleNamespace,
         params: aiohttp.TraceRequestStartParams,
     ) -> None:
-        if self.active:
-            raise aiohttp.ClientError("ESIOS API cooldown after HTTP 403")
+        remaining = self._retry_at - monotonic()
+        if remaining > 0:
+            _LOGGER.debug(
+                "Skipping ESIOS request to %s: %.0f seconds left in HTTP 403 cooldown",
+                params.url.path,
+                remaining,
+            )
+            raise _EsiosCooldown
 
     async def _on_request_end(
         self,
@@ -115,13 +122,40 @@ class _EsiosBackoff:
         ):
             now = monotonic()
             if now >= self._retry_at:
-                self._retry_at = now + self._next_delay
-                self._next_delay = min(2 * self._next_delay, _MAX_COOLDOWN)
+                delay = self._next_delay
+                self._retry_at = now + delay
+                self._next_delay = min(2 * delay, _MAX_COOLDOWN)
+                retry_at = dt_util.utcnow() + timedelta(seconds=delay)
+                _LOGGER.warning(
+                    "ESIOS %s API returned HTTP 403 for %s; pausing requests for "
+                    "%g minutes (next eligible retry: %s)",
+                    "token" if using_private_api else "public",
+                    params.url.path,
+                    delay / 60,
+                    retry_at.isoformat(timespec="seconds"),
+                )
             response.release()
-            # aiopvpc handles ClientError as a failed download and uses cached prices.
-            raise aiohttp.ClientError("ESIOS API returned HTTP 403; backing off")
-        if 200 <= response.status < 300 and not self.active:
+            raise _EsiosCooldown
+        if 200 <= response.status < 300 and self._retry_at and not self.active:
+            self._retry_at = 0.0
             self._next_delay = _INITIAL_COOLDOWN
+            _LOGGER.info("ESIOS API responded successfully after the HTTP 403 cooldown")
+
+
+class _EsiosCooldown(Exception):
+    """Signal a blocked or skipped download already logged by the request hooks."""
+
+
+class EsiosPVPCData(PVPCData):
+    """Keep cached prices when a download hits the ESIOS cooldown."""
+
+    async def _download_daily_data(
+        self, sensor_key: str, url: str
+    ) -> EsiosResponse | None:
+        try:
+            return await super()._download_daily_data(sensor_key, url)
+        except _EsiosCooldown:
+            return None
 
 
 def async_get_esios_session(
@@ -150,7 +184,7 @@ class ElecPricesDataUpdateCoordinator(DataUpdateCoordinator[EsiosApiData]):
         api_token = None
         if entry.data.get(CONF_USE_API_TOKEN, False):
             api_token = entry.data.get(CONF_API_TOKEN)
-        self.api = PVPCData(
+        self.api = EsiosPVPCData(
             session=async_get_esios_session(
                 hass, using_private_api=api_token is not None
             ),
@@ -175,8 +209,8 @@ class ElecPricesDataUpdateCoordinator(DataUpdateCoordinator[EsiosApiData]):
         """Update electricity prices from the ESIOS API."""
         try:
             api_data = await self.api.async_update_all(self.data, dt_util.utcnow())
-        except BadApiTokenAuthError as exc:
-            raise ConfigEntryAuthFailed from exc
+        except BadApiTokenAuthError:
+            raise ConfigEntryAuthFailed("ESIOS rejected the API token") from None
         if (
             not api_data
             or not api_data.sensors

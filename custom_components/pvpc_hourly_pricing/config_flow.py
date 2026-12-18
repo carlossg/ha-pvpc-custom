@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from aiopvpc import DEFAULT_POWER_KW, PVPCData
+from aiopvpc import DEFAULT_POWER_KW
 import voluptuous as vol
 
 from homeassistant import config_entries
@@ -14,7 +14,7 @@ from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.util import dt as dt_util
 
-from . import async_get_esios_session, esios_in_cooldown
+from . import EsiosPVPCData, async_get_esios_session, esios_in_cooldown
 from .const import (
     ATTR_POWER,
     ATTR_POWER_P3,
@@ -43,7 +43,7 @@ class TariffSelectorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     _power_p3: float | None = None
     _use_api_token: bool = False
     _api_token: str | None = None
-    _api: PVPCData | None = None
+    _api: EsiosPVPCData | None = None
     _reauth_entry: config_entries.ConfigEntry | None = None
 
     @staticmethod
@@ -116,7 +116,7 @@ class TariffSelectorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         auth_ok = True
         if self._use_api_token:
             if not self._api:
-                self._api = PVPCData(
+                self._api = EsiosPVPCData(
                     session=async_get_esios_session(self.hass, using_private_api=True)
                 )
             auth_ok = await self._api.check_api_token(dt_util.utcnow(), self._api_token)
