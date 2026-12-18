@@ -5,6 +5,7 @@
       "reauth_successful": "Re-autenticaci\u00f3n v\u00e1lida"
     },
     "error": {
+      "api_blocked": "ESIOS ha bloqueado el acceso. Espere e int\u00e9ntelo de nuevo.",
       "invalid_auth": "Autenticaci\u00f3n no v\u00e1lida"
     },
     "step": {
