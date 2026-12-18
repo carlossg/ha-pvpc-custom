@@ -9,6 +9,6 @@
   "issue_tracker": "https://github.com/azogue/ha-pvpc-custom/issues",
   "loggers": ["aiopvpc"],
   "quality_scale": "platinum",
-  "requirements": ["aiopvpc>=4.3.1"],
+  "requirements": ["aiopvpc @ git+https://github.com/carlossg/aiopvpc.git@master"],
   "version": "1.2.1"
 }
