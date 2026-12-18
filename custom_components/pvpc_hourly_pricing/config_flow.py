@@ -12,9 +12,9 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_API_TOKEN, CONF_NAME
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
+from . import async_get_esios_session, esios_in_cooldown
 from .const import (
     ATTR_POWER,
     ATTR_POWER_P3,
@@ -116,10 +116,14 @@ class TariffSelectorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         auth_ok = True
         if self._use_api_token:
             if not self._api:
-                self._api = PVPCData(session=async_get_clientsession(self.hass))
+                self._api = PVPCData(
+                    session=async_get_esios_session(self.hass, using_private_api=True)
+                )
             auth_ok = await self._api.check_api_token(dt_util.utcnow(), self._api_token)
         if not auth_ok:
-            errors["base"] = "invalid_auth"
+            errors["base"] = (
+                "api_blocked" if esios_in_cooldown(self.hass) else "invalid_auth"
+            )
             return self.async_show_form(
                 step_id=step_id, data_schema=self._make_token_schema(), errors=errors
             )

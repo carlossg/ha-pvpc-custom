@@ -5,6 +5,7 @@
       "reauth_successful": "Re-authentication was successful"
     },
     "error": {
+      "api_blocked": "ESIOS blocked access. Wait for the cooldown and try again.",
       "invalid_auth": "Invalid authentication"
     },
     "step": {

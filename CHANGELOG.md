@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Pause public ESIOS API requests for 30 minutes after HTTP 403, including across integration reloads, while continuing to use any valid cached prices (#23).
+- Back off after public ESIOS HTTP 403 responses or HTML block pages on the token API, while continuing to use valid cached prices. Repeated blocks increase the shared cooldown from 30 minutes to a maximum of 4 hours (#23).
 
 ## [v1.2.1](https://github.com/azogue/ha-pvpc-custom/tree/v1.2.1) 🐛 Fix unsorted prices in new composed sensor 'INDEXED' (2024-03-25)
 
