@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Pause public ESIOS API requests for 30 minutes after HTTP 403, including across integration reloads, while continuing to use any valid cached prices (#23).
+
 ## [v1.2.1](https://github.com/azogue/ha-pvpc-custom/tree/v1.2.1) 🐛 Fix unsorted prices in new composed sensor 'INDEXED' (2024-03-25)
 
 - 🐛 Update to `aiopvpc>=4.3.1` to fix order of prices for new INDEXED composed sensor (azogue/aiopvpc#72)

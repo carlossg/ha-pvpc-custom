@@ -2,7 +2,10 @@
 
 from datetime import timedelta
 import logging
+from time import monotonic
+from types import SimpleNamespace
 
+import aiohttp
 from aiopvpc import (
     BadApiTokenAuthError,
     EsiosApiData,
@@ -15,7 +18,10 @@ from homeassistant.const import CONF_API_TOKEN, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.aiohttp_client import (
+    async_create_clientsession,
+    async_get_clientsession,
+)
 import homeassistant.helpers.entity_registry as er
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -25,6 +31,8 @@ from .const import ATTR_POWER, ATTR_POWER_P3, ATTR_TARIFF, CONF_USE_API_TOKEN, D
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 CONFIG_SCHEMA = cv.removed(DOMAIN, raise_if_present=False)
+_PUBLIC_API_BACKOFF = f"{DOMAIN}_public_api_backoff"
+_FORBIDDEN_COOLDOWN = timedelta(minutes=30)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -65,6 +73,40 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unload_ok
 
 
+class _PublicApiBackoff:
+    """Share the ESIOS public API cooldown across entries and reloads."""
+
+    _retry_at = 0.0
+
+    def trace_config(self) -> aiohttp.TraceConfig:
+        """Create request hooks for an entry's public API session."""
+        trace = aiohttp.TraceConfig()
+        trace.on_request_start.append(self._on_request_start)
+        trace.on_request_end.append(self._on_request_end)
+        return trace
+
+    async def _on_request_start(
+        self,
+        session: aiohttp.ClientSession,
+        context: SimpleNamespace,
+        params: aiohttp.TraceRequestStartParams,
+    ) -> None:
+        if monotonic() < self._retry_at:
+            raise aiohttp.ClientError("ESIOS public API cooldown after HTTP 403")
+
+    async def _on_request_end(
+        self,
+        session: aiohttp.ClientSession,
+        context: SimpleNamespace,
+        params: aiohttp.TraceRequestEndParams,
+    ) -> None:
+        if params.response.status == 403:
+            self._retry_at = monotonic() + _FORBIDDEN_COOLDOWN.total_seconds()
+            params.response.release()
+            # aiopvpc handles ClientError as a failed download and uses cached prices.
+            raise aiohttp.ClientError("ESIOS public API returned HTTP 403; backing off")
+
+
 class ElecPricesDataUpdateCoordinator(DataUpdateCoordinator[EsiosApiData]):
     """Class to manage fetching Electricity prices data from API."""
 
@@ -75,8 +117,15 @@ class ElecPricesDataUpdateCoordinator(DataUpdateCoordinator[EsiosApiData]):
         api_token = None
         if entry.data.get(CONF_USE_API_TOKEN, False):
             api_token = entry.data.get(CONF_API_TOKEN)
+        if api_token is None:
+            backoff = hass.data.setdefault(_PUBLIC_API_BACKOFF, _PublicApiBackoff())
+            session = async_create_clientsession(
+                hass, trace_configs=[backoff.trace_config()]
+            )
+        else:
+            session = async_get_clientsession(hass)
         self.api = PVPCData(
-            session=async_get_clientsession(hass),
+            session=session,
             tariff=entry.data[ATTR_TARIFF],
             local_timezone=hass.config.time_zone,
             power=entry.data[ATTR_POWER],
