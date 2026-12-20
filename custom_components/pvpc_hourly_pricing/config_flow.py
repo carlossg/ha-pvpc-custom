@@ -145,7 +145,9 @@ class TariffSelectorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
         self._use_api_token = entry_data[CONF_USE_API_TOKEN]
         self._api_token = entry_data.get(CONF_API_TOKEN)
-        self._name = entry_data[CONF_NAME]
+        self._name = entry_data.get(
+            CONF_NAME, self._reauth_entry.title if self._reauth_entry else DEFAULT_NAME
+        )
         self._tariff = entry_data[ATTR_TARIFF]
         self._power = entry_data[ATTR_POWER]
         self._power_p3 = entry_data[ATTR_POWER_P3]

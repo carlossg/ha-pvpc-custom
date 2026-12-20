@@ -182,7 +182,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the electricity price sensor from config_entry."""
     coordinator: ElecPricesDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
-    name = entry.data[CONF_NAME]
+    name = entry.data.get(CONF_NAME, entry.title)
     sensors = [ElecPriceSensor(coordinator, SENSOR_TYPES[0], entry.unique_id, name)]
     if coordinator.api.using_private_api:
         for sensor_desc in SENSOR_TYPES[1:]:
